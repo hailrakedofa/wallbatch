@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Plan paint across multiple rooms: draw openings, enter your paint coverage, and get the least-cost basket of whole tins. Offline.">
+<title>Wallbatch · Paint planning, room by room</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<a class="skip" href="#workspace">Skip to planner</a>
+<header class="top">
+  <div class="shell topline">
+    <a class="wordmark" href="#workspace" aria-label="Wallbatch, jump to planner"><svg viewBox="0 0 32 32" role="presentation" focusable="false"><path d="M6 9h20v14H6zM16 9v14M6 16h20M10 23v3h12v-3"/></svg><span>Wallbatch</span></a>
+    <span class="offline"><i></i> OFFLINE PLANNER</span>
+  </div>
+</header>
+<main class="shell">
+  <section class="hero" aria-labelledby="hero-title">
+    <div>
+      <p class="eyebrow"><i></i> THE PAINT TAKEOFF</p>
+      <h1 id="hero-title">Paint once.<br>Buy once.</h1>
+      <p>Measure your walls, subtract the openings, and get a whole-tin shopping list for each color and finish.</p>
+    </div>
+    <div class="hero-actions">
+      <div class="hero-counts" id="hero-counts"></div>
+      <div class="hero-buttons">
+        <button type="button" id="new-project" class="button hero-primary">New blank plan</button>
+        <button type="button" id="load-demo" class="button hero-secondary">Load example</button>
+      </div>
+    </div>
+  </section>
+  <section class="utility" aria-label="Project controls">
+    <div class="utility-unit">
+      <label for="units">Units</label>
+      <select id="units"><option value="metric">Metric · m / L</option><option value="imperial">US · ft / gal</option></select>
+      <label for="currency">Currency</label>
+      <select id="currency"></select>
+    </div>
+    <div class="utility-files">
+      <button type="button" id="open-project" class="button ghost">Open plan</button>
+      <input id="project-file" type="file" accept=".wallbatch.json,.json,application/json" aria-label="Open a Wallbatch JSON plan" hidden>
+      <button type="button" id="save-project" class="button ghost">Save plan</button>
+    </div>
+  </section>
+  <p id="message" role="status" class="message" hidden></p>
+  <nav class="jump" aria-label="Jump within planner"><a href="#visual-title">Wall elevations ↓</a><a href="#order-title">Shopping plan ↓</a></nav>
+  <div class="workspace" id="workspace" tabindex="-1">
+    <section class="panel setup" aria-labelledby="setup-title">
+      <div class="panel-head">
+        <span class="index" aria-hidden="true">01</span>
+        <div><p class="eyebrow">MEASURE & SET UP</p><h2 id="setup-title">Your plan</h2></div>
+      </div>
+      <div class="segment" aria-label="Choose what to edit">
+        <button type="button" data-view="rooms" aria-pressed="true">Rooms</button>
+        <button type="button" data-view="batches" aria-pressed="false">Paint &amp; tins</button>
+      </div>
+      <div id="editor"></div>
+    </section>
+    <section class="panel visual" aria-labelledby="visual-title">
+      <div class="panel-head">
+        <span class="index" aria-hidden="true">02</span>
+        <div><p class="eyebrow">SEE THE AREA</p><h2 id="visual-title">Wall elevations</h2></div>
+      </div>
+      <div id="wall-visual"></div>
+    </section>
+    <section class="panel order" aria-labelledby="order-title">
+      <div class="panel-head">
+        <span class="index" aria-hidden="true">03</span>
+        <div><p class="eyebrow">BUY BY BATCH</p><h2 id="order-title">Shopping plan</h2></div>
+        <button type="button" class="button export-btn" id="export-order">Export CSV</button>
+      </div>
+      <div id="order-results"></div>
+      <p class="formula">Net wall area × coats ÷ label coverage × (1 + reserve). Estimates only; texture, primer, and paint loss vary. Enter stock prices in the selected currency; switching the code does not convert prices.</p>
+    </section>
+  </div>
+  <footer><span>Wallbatch · 1.0</span><span>All calculations happen on this device. Save a plan to keep it.</span></footer>
+</main>
+<script>/*CORE*/</script>
+<script>/*APP*/</script>
+</body>
+</html>
