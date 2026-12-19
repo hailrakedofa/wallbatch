@@ -1,0 +1,9 @@
+{
+  "name": "wallbatch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline multi-room wall paint and whole-tin planner.",
+  "scripts": { "build": "node scripts/build.mjs", "test": "node --test tests/core.test.cjs", "test:browser": "node tests/browser.mjs" },
+  "license": "MIT",
+  "devDependencies": { "axe-core": "4.11.1", "playwright": "1.56.1" }
+}
