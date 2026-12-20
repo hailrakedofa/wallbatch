@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Plan paint across multiple rooms: draw openings, enter your paint coverage, and get the least-cost basket of whole tins. Offline.">
+<title>Wallbatch · Paint planning, room by room</title>
+<style>:root {
+  --paper:#f3f2ea;--surface:#fcfbf5;--ink:#152e28;--soft:#4e6058;--pine:#112d27;
+  --line:#d5dbce;--accent:#2a5d50;--wash:#e4ede3;--sun:#e4bf79;--warn:#833e2c;
+}
+*,*::before,*::after{box-sizing:border-box} html{scroll-behavior:smooth}
+body {margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+a{color:inherit}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed}
+:focus-visible{outline:3px solid #a75227;outline-offset:3px}
+[hidden]{display:none!important}
+h1,h2,h3,h4,p,dl,dd,figure{margin:0}
+.shell {width:min(calc(100% - 64px),1380px);margin-inline:auto}
+.top {border-bottom:1px solid var(--line);background:var(--surface)}
+.topline {display:flex;justify-content:space-between;align-items:center;min-height:61px;gap:12px}
+.wordmark {display:inline-flex;gap:9px;align-items:center;text-decoration:none;font-family:Georgia,serif;font-weight:700;font-size:24px}
+.wordmark svg {width:29px;height:29px;background:var(--pine);border-radius:7px;fill:none;stroke:#f6ead0;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round}
+.offline,.eyebrow,.mono,.index,.metric-label,.wall-name,.chart-kicker,.part-code{font:700 11px/1.35 ui-monospace, "Cascadia Mono", "Courier New",monospace;letter-spacing:.105em}
+.offline{display:flex;align-items:center;gap:8px;color:#3d5750;font-size:10px;white-space:nowrap}
+.offline i,.eyebrow i{width:7px;height:7px;background:#2e715b;border-radius:50%;display:inline-block;vertical-align:1px;margin-right:1px}
+.skip{position:absolute;inset:4px auto auto 5px;z-index:4;transform:translateY(-150%);padding:10px 14px;background:white}
+.skip:focus{transform:none}
+.hero {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(250px,1fr);gap:22px;align-items:end;margin-top:25px;padding:clamp(23px,3.2vw,50px);overflow:hidden;
+  color:#fff9e8;border-radius:18px;background:
+  repeating-linear-gradient(0deg,transparent 0 28px,#bcebd515 29px 30px),
+  repeating-linear-gradient(90deg,transparent 0 28px,#bcebd515 29px 30px),
+  radial-gradient(ellipse at 80% 100%,#325748 0,transparent 63%),#112d27;}
+.hero .eyebrow{color:#e9cc99}.hero .eyebrow i{background:var(--sun)}
+.hero h1 {font:normal clamp(49px,7vw,106px)/.87 Georgia,serif;letter-spacing:-.075em;margin:12px 0 16px}
+.hero p:not(.eyebrow) {color:#e6eee2;max-width:51ch;line-height:1.5}
+.hero-actions{justify-self:end;min-width:0;width:min(100%,440px)}
+.hero-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:14px 0 16px;gap:13px}
+.hero-count{border-top:1px solid #8caa99;padding-top:11px;display:grid;gap:3px;min-width:0}
+.hero-count strong{font:normal clamp(24px,3.2vw,44px)/1.05 Georgia,serif;letter-spacing:-.025em;overflow-wrap:anywhere}
+.hero-count span{color:#d8e5d9;font-size:12px}
+.hero-buttons{display:flex;gap:10px;flex-wrap:wrap}
+.button{min-height:42px;max-width:100%;display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:7px;padding:8px 13px;font-weight:670;font-size:13px;text-decoration:none;border:1px solid transparent;background:var(--wash)}
+.hero-primary{background:#f1dba9;color:#23372c}.hero-primary:hover{background:#ffe7b7}
+.hero-secondary{background:#173b31;color:#fff8e8;border-color:#94b2a0}.hero-secondary:hover{background:#315b4c}
+.ghost,.outline {background:var(--surface);border-color:#bcc8ba}.ghost:hover,.outline:hover{background:#e9efe4}
+.button:disabled{color:#56665d;background:#eeefe8;border-color:#d8ddd0}
+.utility {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:15px 0}
+.utility-unit,.utility-files{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.utility label{color:var(--soft);font-size:12px;font-weight:700}
+.utility label:not(:first-child){margin-left:6px}
+input,select {width:100%;min-width:0;min-height:42px;border:1px solid #bbc8b9;background:#fffdf9;border-radius:6px;padding:8px 10px}
+.utility select{width:auto;padding-right:24px}
+.message{margin:0 0 12px;border:1px solid #b9c8b7;background:#e9f1e7;padding:8px 12px;border-radius:6px}
+.jump{display:none}
+.workspace{display:grid;grid-template-columns:minmax(330px,.85fr) minmax(0,1.55fr);gap:14px;align-items:start}
+.panel {min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:clamp(16px,2vw,27px)}
+.setup{grid-row:span 2}
+.panel-head {display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.panel-head h2 {font:normal clamp(24px,3vw,32px)/1.05 Georgia,serif;letter-spacing:-.045em}
+.panel-head .eyebrow {color:#476259;margin-bottom:4px}
+.index {display:grid;place-items:center;width:41px;height:43px;border:1px solid var(--line);border-radius:7px;flex:none;color:var(--accent)}
+.segment {display:grid;grid-template-columns:1fr 1fr;border-radius:8px;background:#e8ece2;padding:4px;gap:4px;margin-bottom:17px}
+.segment button {min-height:40px;border:0;border-radius:6px;background:none;font-weight:700}
+.segment button[aria-pressed="true"]{background:var(--pine);color:#fff9ed}
+.segment button[aria-pressed="false"]:hover{background:#d9e3d6}
+.section-row {display:flex;justify-content:space-between;align-items:center;gap:7px;margin:14px 0 8px}
+.section-row h3 {font:normal 20px/1.2 Georgia,serif;letter-spacing:-.025em}
+.section-row h4{font-size:14px;overflow-wrap:anywhere}
+.switches{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.switches button {display:inline-flex;gap:6px;align-items:center;min-height:39px;padding:5px 9px;border:1px solid #bdc9bc;background:#fffdf9;border-radius:6px;font-size:13px;font-weight:650;max-width:100%;overflow-wrap:anywhere}
+.switches button[aria-pressed="true"]{background:#e1ece0;border-color:#648972}
+.field{display:grid;align-content:start;gap:4px;min-width:0}
+.field label{font-weight:660;color:#40554b;font-size:12px;line-height:1.3}
+.field label small {font:inherit;color:#56665d}
+.grid {display:grid;gap:8px;min-width:0;margin:10px 0}
+.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.subbox{margin-top:14px;border-top:1px solid var(--line)}
+details summary{cursor:pointer;min-height:34px;font-size:13px;font-weight:670}
+details summary::after{content:"+";font:700 17px/1 ui-monospace,monospace;padding-right:4px;color:#365b4e}
+details[open] summary::after{content:"−"}
+.opening,.stock{padding:10px 11px;background:#f1f3eb;border:1px solid #dfe4d9;border-radius:8px;margin-top:8px}
+.opening .section-row,.stock .section-row{margin:0 0 7px}
+.small {font-size:12px;color:var(--soft);line-height:1.42}
+.icon-btn{background:#fcfbf6;border:1px solid #c9d5c8;border-radius:6px;width:37px;min-height:37px;color:#713a2c;padding:4px;font-size:17px;flex:none}
+.icon-btn:hover{background:#f5e3db}
+.text-btn {background:none;border:0;padding:7px 2px;font-weight:650;min-height:40px;color:#743929;text-decoration:underline;text-underline-offset:3px}
+.text-btn:disabled{color:#56665d}
+fieldset{margin:8px 0 0;padding:0;border:none;min-width:0}
+fieldset legend {font-weight:660;color:#40554b;font-size:12px}
+.swatches {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.swatches button {width:32px;height:32px;padding:5px;display:grid;place-items:center;background:#fffdf7;border:1px solid #bbc9bd;border-radius:7px}
+.swatches button[aria-pressed="true"]{border:2px solid #245747}
+.swatches button span,.swatch{background:var(--swatch-color);border:1px solid #2f473c55;border-radius:3px;width:14px;height:14px;display:inline-block;flex:none}
+.visual-top {display:flex;justify-content:space-between;align-items:start;gap:10px;margin-bottom:13px}
+.visual-top h3 {font:normal 23px/1.12 Georgia,serif;overflow-wrap:anywhere}
+.room-total{font:700 14px/1.3 ui-monospace,"Courier New",monospace;white-space:nowrap;background:#ebefe7;padding:7px 9px;border-radius:6px}
+.wall-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.wall-card{border:1px solid #d6ded1;border-radius:8px;overflow:hidden}
+.wall-card.bad{border-color:#bc8c76}
+.wall-card figcaption{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;color:#365347;background:#e9ede4}
+.wall-card figcaption strong {font-size:12px;letter-spacing:.04em}
+.wall-preview{display:block;background:#f4f3eb;width:100%;height:auto;aspect-ratio:2/1}
+.wall-meta{display:flex;justify-content:space-between;gap:6px;align-items:start;padding:7px 9px;font-size:11px;color:var(--soft)}
+.wall-meta span:first-child{display:flex;align-items:center;gap:5px;overflow-wrap:anywhere}
+.wall-meta .swatch {width:10px;height:10px}
+.wall-notes{padding:0 9px 8px;color:var(--warn);font-size:12px;overflow-wrap:anywhere}
+.legend-note{margin-top:10px}
+.chart-kicker{font-size:10px}
+.export-btn{margin-left:auto;background:var(--pine);color:#fff8e8;flex:none}
+.export-btn:not(:disabled):hover{background:#315b4c}
+.order-total{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap;padding:9px 12px;background:#e7eee2;border-radius:7px;margin-bottom:11px}
+.order-total strong {font:normal 24px/1.2 Georgia,serif}
+.basket-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.basket{border:1px solid #d6ded1;border-radius:8px;padding:10px 11px;min-width:0}
+.basket h3{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere;font-size:14px}
+.basket-figures{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+.basket-figures dt {font-size:11px;color:#53665c}
+.basket-figures dd{font:700 14px/1.3 ui-monospace,"Courier New",monospace}
+.basket-strip{display:flex;height:9px;margin:7px 0 9px;background:#dce4d7;border-radius:3px;overflow:hidden}
+.basket-strip span {border-right:2px solid #f9f8ef;min-width:1px;background:var(--swatch-color)}
+.purchase-list {list-style:none;padding:0;margin:0;display:grid;gap:2px;font-size:12px}
+.purchase-list li{display:flex;justify-content:space-between;align-items:baseline;gap:5px}
+.purchase-list b{font-variant-numeric:tabular-nums}
+.order-note{color:var(--warn);margin-top:7px;font-size:12px;overflow-wrap:anywhere}
+.formula {margin-top:12px;padding-top:9px;border-top:1px solid var(--line);font-size:11px;color:var(--soft)}
+footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:20px 0 28px;color:var(--soft);font-size:12px}
+dialog{border:1px solid #c8d2c4;border-radius:12px;background:#fcfbf4;color:var(--ink);padding:20px;max-width:min(420px,calc(100% - 24px))}
+dialog::backdrop{background:#09271cc2}
+dialog h2{font:normal 27px/1.1 Georgia,serif;margin-bottom:8px}
+dialog .actions{display:flex;gap:8px;margin-top:14px;justify-content:end}
+@media(max-width:940px){.shell{width:min(calc(100% - 32px),1380px)}.workspace{grid-template-columns:minmax(290px,.85fr) minmax(0,1.15fr)}.basket-grid{grid-template-columns:1fr}}
+@media(max-width:720px){.hero{grid-template-columns:1fr;gap:11px;margin-top:14px}.hero-actions{justify-self:start}.jump{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 9px}.jump a{padding:7px 9px;min-height:38px;border:1px solid #bcc8ba;border-radius:6px;background:var(--surface);font-size:12px;font-weight:650;text-decoration:none}.jump a:hover{background:var(--wash)}.workspace{grid-template-columns:1fr}.setup{grid-row:auto}.basket-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:460px){.shell{width:calc(100% - 20px)}.basket-grid{grid-template-columns:1fr}.hero h1{font-size:clamp(49px,13vw,60px)}.hero-counts{padding:5px 0 13px}.panel{padding:13px}.wall-meta{flex-wrap:wrap}.utility{row-gap:8px}.utility label:not(:first-child){margin-left:0}.utility-unit{gap:5px}.utility select{max-width:122px;padding:7px 5px}.offline{font-size:9px}}
+@media(max-width:340px){.wall-grid{grid-template-columns:1fr}.topline{min-height:54px}.wordmark{font-size:22px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}</style>
+</head>
+<body>
+<a class="skip" href="#workspace">Skip to planner</a>
+<header class="top">
+  <div class="shell topline">
+    <a class="wordmark" href="#workspace" aria-label="Wallbatch, jump to planner"><svg viewBox="0 0 32 32" role="presentation" focusable="false"><path d="M6 9h20v14H6zM16 9v14M6 16h20M10 23v3h12v-3"/></svg><span>Wallbatch</span></a>
+    <span class="offline"><i></i> OFFLINE PLANNER</span>
+  </div>
+</header>
+<main class="shell">
+  <section class="hero" aria-labelledby="hero-title">
+    <div>
+      <p class="eyebrow"><i></i> THE PAINT TAKEOFF</p>
+      <h1 id="hero-title">Paint once.<br>Buy once.</h1>
+      <p>Measure your walls, subtract the openings, and get a whole-tin shopping list for each color and finish.</p>
+    </div>
+    <div class="hero-actions">
+      <div class="hero-counts" id="hero-counts"></div>
+      <div class="hero-buttons">
+        <button type="button" id="new-project" class="button hero-primary">New blank plan</button>
+        <button type="button" id="load-demo" class="button hero-secondary">Load example</button>
+      </div>
+    </div>
+  </section>
+  <section class="utility" aria-label="Project controls">
+    <div class="utility-unit">
+      <label for="units">Units</label>
+      <select id="units"><option value="metric">Metric · m / L</option><option value="imperial">US · ft / gal</option></select>
+      <label for="currency">Currency</label>
+      <select id="currency"></select>
+    </div>
+    <div class="utility-files">
+      <button type="button" id="open-project" class="button ghost">Open plan</button>
+      <input id="project-file" type="file" accept=".wallbatch.json,.json,application/json" aria-label="Open a Wallbatch JSON plan" hidden>
+      <button type="button" id="save-project" class="button ghost">Save plan</button>
+    </div>
+  </section>
+  <p id="message" role="status" class="message" hidden></p>
+  <nav class="jump" aria-label="Jump within planner"><a href="#visual-title">Wall elevations ↓</a><a href="#order-title">Shopping plan ↓</a></nav>
+  <div class="workspace" id="workspace" tabindex="-1">
+    <section class="panel setup" aria-labelledby="setup-title">
+      <div class="panel-head">
+        <span class="index" aria-hidden="true">01</span>
+        <div><p class="eyebrow">MEASURE & SET UP</p><h2 id="setup-title">Your plan</h2></div>
+      </div>
+      <div class="segment" aria-label="Choose what to edit">
+        <button type="button" data-view="rooms" aria-pressed="true">Rooms</button>
+        <button type="button" data-view="batches" aria-pressed="false">Paint &amp; tins</button>
+      </div>
+      <div id="editor"></div>
+    </section>
+    <section class="panel visual" aria-labelledby="visual-title">
+      <div class="panel-head">
+        <span class="index" aria-hidden="true">02</span>
+        <div><p class="eyebrow">SEE THE AREA</p><h2 id="visual-title">Wall elevations</h2></div>
+      </div>
+      <div id="wall-visual"></div>
+    </section>
+    <section class="panel order" aria-labelledby="order-title">
+      <div class="panel-head">
+        <span class="index" aria-hidden="true">03</span>
+        <div><p class="eyebrow">BUY BY BATCH</p><h2 id="order-title">Shopping plan</h2></div>
+        <button type="button" class="button export-btn" id="export-order">Export CSV</button>
+      </div>
+      <div id="order-results"></div>
+      <p class="formula">Net wall area × coats ÷ label coverage × (1 + reserve). Estimates only; texture, primer, and paint loss vary. Enter stock prices in the selected currency; switching the code does not convert prices.</p>
+    </section>
+  </div>
+  <footer><span>Wallbatch · 1.0</span><span>All calculations happen on this device. Save a plan to keep it.</span></footer>
+</main>
+<script>'use strict';
+const Wallbatch = (() => {
+  const WALLS = ['North', 'East', 'South', 'West'];
+  const CURRENCIES = ['USD','EUR','GBP','CAD','AUD','NZD','UAH','PLN','CHF','SEK'];
+  const SWATCHES = ['#2a5d50','#dfc79d','#527196','#a56e57','#76668b','#6b7550','#917759','#ab605e'];
+  const LIMITS = {rooms:12, batches:10, openings:20, tins:8, targetMl:300000, tinMl:50000};
+  const UNIT = {
+    metric:{length:1, area:1, volume:1, rate:1, lenLabel:'m', areaLabel:'m²', volLabel:'L', rateLabel:'m²/L'},
+    imperial:{length:.3048,area:.09290304,volume:3.785411784,rate:.09290304/3.785411784,lenLabel:'ft',areaLabel:'ft²',volLabel:'US gal',rateLabel:'ft²/US gal'}
+  };
+  const isNum = (v,min,max) => typeof v === 'number' && Number.isFinite(v) && v>=min && v<=max;
+  const numberOrNull = v => typeof v === 'number' && Number.isFinite(v) ? v : null;
+  const gcd = (a,b) => { while (b) [a,b]=[b,a%b]; return a; };
+  const pauseArea = 1e-8;
+  const newId = (prefix, list) => { for(let i=1;;i++) if(!list.some(x=>x.id===prefix+i)) return prefix+i; };
+  const empty = () => ({
+    version:1,unit:'metric',currency:'USD',
+    batches:[{id:'b1',name:'Paint batch 1',color:SWATCHES[0],coverage:null,coats:2,reserve:10,tins:[]}],
+    rooms:[{id:'r1',name:'Room 1',length:null,width:null,height:null,batch:'b1',overrides:[null,null,null,null],openings:[]}]
+  });
+  const demo = () => ({
+    version:1,unit:'metric',currency:'USD',
+    batches:[
+      {id:'b1',name:'Juniper · matte',color:SWATCHES[0],coverage:10,coats:2,reserve:10,tins:[{ml:1000,cents:1600},{ml:2500,cents:3500},{ml:5000,cents:6100},{ml:10000,cents:10600}]},
+      {id:'b2',name:'Limestone · matte',color:SWATCHES[1],coverage:10,coats:2,reserve:10,tins:[{ml:1000,cents:1600},{ml:2500,cents:3500},{ml:5000,cents:6100}]}
+    ],
+    rooms:[
+      {id:'r1',name:'Library',length:4.8,width:3.6,height:2.6,batch:'b1',overrides:[null,null,null,null],openings:[
+        {name:'Tall window',wall:0,x:1.4,y:.85,w:1.8,h:1.2},{name:'Door',wall:1,x:.5,y:0,w:.9,h:2.05}
+      ]},
+      {id:'r2',name:'Studio',length:4,width:3.2,height:2.6,batch:'b1',overrides:['b2',null,null,null],openings:[
+        {name:'Studio window',wall:0,x:1.2,y:.9,w:1.5,h:1.15},{name:'Door',wall:3,x:.6,y:0,w:.8,h:2}
+      ]}
+    ]
+  });
+
+  // Vertical slice union: for each interval between rectangle edges, merge height intervals.
+  function unionArea(rects) {
+    const edges = [...new Set(rects.flatMap(r=>[r.x,r.x+r.w]))].sort((a,b)=>a-b);
+    let result=0;
+    for(let i=1;i<edges.length;i++){
+      const x0=edges[i-1], x1=edges[i], mid=(x0+x1)/2;
+      const a=rects.filter(r=>r.x<=mid&&mid<r.x+r.w).map(r=>[r.y,r.y+r.h]).sort((p,q)=>p[0]-q[0]);
+      let lo=0,hi=0,total=0;
+      for(const [l,h] of a){
+        if(l>hi){ total+=hi-lo;lo=l;hi=h; } else hi=Math.max(hi,h);
+      }
+      total+=hi-lo;
+      result+=(x1-x0)*total;
+    }
+    return result;
+  }
+  function wallResult(room,index) {
+    const breadth = index%2 ? room.width : room.length;
+    const height=room.height;
+    const batchId=room.overrides[index] || room.batch;
+    const cuts=room.openings.filter(r=>r.wall===index);
+    if(!isNum(breadth,.1,30)||!isNum(height,.1,10)){
+      return {index,breadth,height,batchId,cuts:[],openingTotal:cuts.length,issues:['Enter a valid wall width and room height.']};
+    }
+    const valid=[], issues=[];
+    for(const [i,r] of cuts.entries()){
+      if(!isNum(r.x,0,30)||!isNum(r.y,0,10)||!isNum(r.w,.01,30)||!isNum(r.h,.01,10)||r.x+r.w>breadth+1e-9||r.y+r.h>height+1e-9){
+        issues.push((r.name.trim()||'Opening '+(i+1))+' does not fit this wall.'); continue;
+      }
+      valid.push(r);
+    }
+    const union=unionArea(valid), sum=valid.reduce((s,r)=>s+r.w*r.h,0);
+    const gross=breadth*height, net=Math.max(0,gross-union);
+    return {index,breadth,height,batchId,cuts:valid,openingTotal:cuts.length,issues,overlap:sum-union>pauseArea,gross,removed:union,net:net<pauseArea?0:net};
+  }
+
+  // Exact unbounded whole-tin optimizer on an integer-milliliter, integer-cent grid.
+  // Removing any tin from a basket at or beyond target+maxTin keeps it feasible,
+  // at lower price or lower surplus, so no optimal basket lies outside the bound.
+  function bestBasket(needMl,tins) {
+    if(!Number.isSafeInteger(needMl)||needMl<0||needMl>LIMITS.targetMl) return {error:'The basket search supports up to 300 L per paint batch.'};
+    if(!needMl) return {volumeMl:0,costCents:0,counts:tins.map(()=>0),excessMl:0};
+    if(!tins.length) return {error:'Add tin sizes and prices to find a shopping mix.'};
+    if(tins.length>LIMITS.tins||tins.some(t=>!Number.isInteger(t.ml)||!isNum(t.ml,50,LIMITS.tinMl)||!Number.isInteger(t.cents)||!isNum(t.cents,0,10000000))){
+      return {error:'Each tin needs a size of 0.05–50 L and a price of 0–100,000.'};
+    }
+    const stride=tins.reduce((a,t)=>gcd(a,t.ml),0);
+    const sizes=tins.map(t=>t.ml/stride);
+    const target=Math.ceil(needMl/stride), end=target+Math.max(...sizes)-1;
+    const price=new Float64Array(end+1).fill(Infinity);
+    const count=new Uint32Array(end+1);
+    const via=new Int8Array(end+1).fill(-1);
+    price[0]=0;
+    for(let v=1;v<=end;v++){
+      for(let i=0;i<tins.length;i++){
+        const from=v-sizes[i];
+        if(from<0||!Number.isFinite(price[from])) continue;
+        const p=price[from]+tins[i].cents, n=count[from]+1;
+        if(p<price[v]||(p===price[v]&&n<count[v])) { price[v]=p;count[v]=n;via[v]=i; }
+      }
+    }
+    let best=-1;
+    for(let v=target;v<=end;v++) if(Number.isFinite(price[v])&&(best<0||price[v]<price[best])) best=v;
+    if(best<0) return {error:'No feasible whole-tin mix.'};
+    const counts=tins.map(()=>0);
+    for(let v=best;v>0;){ const i=via[v]; counts[i]++; v-=sizes[i]; }
+    return {volumeMl:best*stride,costCents:price[best],counts,excessMl:best*stride-needMl};
+  }
+
+  function evaluate(data) {
+    const rooms=data.rooms.map(room=>({room,walls:WALLS.map((_,i)=>wallResult(room,i))}));
+    const batches=data.batches.map(batch=>({batch,walls:0,gross:0,removed:0,net:0,issues:[]}));
+    const map=new Map(batches.map(b=>[b.batch.id,b]));
+    for(const r of rooms) for(const w of r.walls) {
+      const b=map.get(w.batchId); b.walls++;
+      if(w.issues.length) b.issues.push((r.room.name.trim()||'Unnamed room')+' / '+WALLS[w.index]+': '+w.issues.join(' '));
+      else {b.gross+=w.gross;b.removed+=w.removed;b.net+=w.net;}
+    }
+    for(const b of batches){
+      if(!b.walls) continue;
+      const {coverage,coats,reserve,tins}=b.batch;
+      if(!isNum(coverage,.1,500)||!Number.isInteger(coats)||!isNum(coats,1,8)||!isNum(reserve,0,100)){
+        b.issues.push('Set the coverage, 1–8 whole coats, and 0–100% reserve.');
+      }
+      if(!b.issues.length){
+        b.need=b.net*coats*(1+reserve/100)/coverage;
+        b.needMl=Math.max(0,Math.ceil(b.need*1000-1e-8));
+        b.basket=bestBasket(b.needMl,tins);
+      }
+    }
+    return {rooms,batches};
+  }
+
+  function normalize(project){
+    if(!project||typeof project!=='object'||project.version!==1||!Array.isArray(project.rooms)||!Array.isArray(project.batches)||!project.batches.length||project.batches.length>LIMITS.batches||!project.rooms.length||project.rooms.length>LIMITS.rooms) throw Error('This is not a supported Wallbatch project.');
+    const makeName=(value,max)=>typeof value==='string'? value.replace(/[\x00-\x1f\x7f]/g,' ').slice(0,max):'';
+    const id=value=>{ if(typeof value!=='string'||!/^[-a-zA-Z0-9_]{1,24}$/.test(value)) throw Error('A project identifier is invalid.'); return value; };
+    const batches=project.batches.map(b=>{
+      if(!b||!Array.isArray(b.tins)||b.tins.length>LIMITS.tins||b.tins.some(t=>!t||typeof t!=='object')) throw Error('A tin list is invalid.');
+      return {id:id(b.id),name:makeName(b.name,50),color:SWATCHES.includes(b.color)?b.color:SWATCHES[0],coverage:numberOrNull(b.coverage),coats:numberOrNull(b.coats),reserve:numberOrNull(b.reserve),tins:b.tins.map(v=>({ml:numberOrNull(v.ml),cents:numberOrNull(v.cents)}))};
+    });
+    const ids=new Set(batches.map(b=>b.id));
+    if(ids.size!==batches.length) throw Error('The file repeats a paint batch identifier.');
+    const rooms=project.rooms.map(r=>{
+      if(!r||!Array.isArray(r.overrides)||r.overrides.length!==4||!ids.has(r.batch)||!r.overrides.every(x=>x===null||ids.has(x))||!Array.isArray(r.openings)||r.openings.length>LIMITS.openings) throw Error('A room or its batch assignment is invalid.');
+      return {id:id(r.id),name:makeName(r.name,50),length:numberOrNull(r.length),height:numberOrNull(r.height),width:numberOrNull(r.width),batch:r.batch,overrides:r.overrides.slice(),openings:r.openings.map(v=>{
+        if(!v||!Number.isInteger(v.wall)||v.wall<0||v.wall>3) throw Error('An opening points to an invalid wall.');
+        return {name:makeName(v.name,40),wall:v.wall,x:numberOrNull(v.x),y:numberOrNull(v.y),w:numberOrNull(v.w),h:numberOrNull(v.h)};
+      })};
+    });
+    if(new Set(rooms.map(r=>r.id)).size!==rooms.length) throw Error('The file repeats a room identifier.');
+    return {version:1,unit:project.unit==='imperial'?'imperial':'metric',currency:CURRENCIES.includes(project.currency)?project.currency:'USD',batches,rooms};
+  }
+
+  function csv(data,results) {
+    // Leading apostrophe neutralizes spreadsheet formulas in user-controlled names.
+    const field = value => {
+      let text=String(value);
+      if(/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(text)) text="'"+text;
+      return '"'+text.replace(/"/g,'""')+'"';
+    };
+    const rows=[['Batch','Net area m²','Coats','Required L','Tin L','Unit price','Currency','Quantity','Line total','Batch bought L','Batch spare L']];
+    const used=results.batches.filter(b=>b.walls>0);
+    if(!used.length||used.some(b=>b.issues.length||b.basket?.error)) throw Error('Complete all used batches before exporting.');
+    for(const b of used) {
+      b.basket.counts.forEach((n,i)=>{
+        if(!n) return;
+        const tin=b.batch.tins[i];
+        rows.push([b.batch.name,b.net.toFixed(3),b.batch.coats,(b.needMl/1000).toFixed(3),(tin.ml/1000).toFixed(3),(tin.cents/100).toFixed(2),data.currency,n,(n*tin.cents/100).toFixed(2),(b.basket.volumeMl/1000).toFixed(3),(b.basket.excessMl/1000).toFixed(3)]);
+      });
+    }
+    return rows.map(r=>r.map(field).join(',')).join('\r\n')+'\r\n';
+  }
+  return {WALLS,CURRENCIES,SWATCHES,LIMITS,UNIT,newId,empty,demo,unionArea,wallResult,bestBasket,evaluate,normalize,csv};
+})();
+if(typeof module!=='undefined'&&module.exports) module.exports=Wallbatch;</script>
+<script>'use strict';
+(() => {
+  const { WALLS,CURRENCIES,SWATCHES,LIMITS,UNIT,newId,empty,demo,evaluate,normalize,csv }=Wallbatch;
+  const SWATCH_NAMES=['Juniper','Limestone','Harbor blue','Clay','Iris','Moss','Ochre','Coral'];
+  const $=id=>document.getElementById(id);
+  const on=(id,event,fn)=>$(id).addEventListener(event,fn);
+  const esc=text=>String(text??'').replace(/[&<>"']/g,s=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[s]));
+  const fmt=(n,max=2,min=0)=>new Intl.NumberFormat('en',{maximumFractionDigits:max,minimumFractionDigits:min}).format(n);
+  const money=(cents)=>new Intl.NumberFormat('en',{style:'currency',currency:data.currency,currencyDisplay:'narrowSymbol',minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
+  let data=demo(), activeRoom=data.rooms[0].id, activeBatch=data.batches[0].id, view='rooms', dirty=false, frame=0;
+  let current;
+  const unit=()=>UNIT[data.unit];
+  const room=()=>data.rooms.find(r=>r.id===activeRoom);
+  const batch=()=>data.batches.find(b=>b.id===activeBatch);
+  const displayName=(x,desc)=>x?.name?.trim()||desc;
+  const textAttr=(value)=>esc(value);
+  const dim=(v)=>fmt(v/unit().length,3);
+  const area=(v)=>fmt(v/unit().area,2)+' '+unit().areaLabel;
+  const volume=(ml,roundUp=false)=>{
+    const qty=ml/1000/unit().volume;
+    return fmt(roundUp?Math.ceil(qty*1000-1e-10)/1000:qty,3)+' '+unit().volLabel;
+  };
+  const swatch=(color)=>'<i aria-hidden="true" class="swatch" style="--swatch-color:'+color+'"></i>';
+  function field(id,label,val,opt={}){
+    const {step='any',desc='',text=false,maxlength=50,placeholder='',min=0,type='',scale=1}=opt;
+    const display=text?val:(val==null?'':String(Number((val/scale).toPrecision(9))));
+    return '<div class="field"><label for="'+id+'">'+label+'</label><input id="'+id+'" '+(text?'type="text" maxlength="'+maxlength+'"':'type="number" inputmode="decimal" min="'+min+'" step="'+step+'"')+' value="'+textAttr(display)+'" data-change="'+id+'" '+(type?'data-kind="'+type+'"':'')+' '+(placeholder?'placeholder="'+textAttr(placeholder)+'"':'')+' '+(desc?'aria-describedby="'+desc+'"':'')+'></div>';
+  }
+  function select(id,label,value,opts){
+    return '<div class="field"><label for="'+id+'">'+label+'</label><select id="'+id+'" data-change="'+id+'">'+opts.map(([key,name])=>'<option value="'+textAttr(key)+'" '+(String(key)===String(value??'')?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></div>';
+  }
+  const batchOpts=()=>data.batches.map((b,i)=>[b.id,displayName(b,'Paint batch '+(i+1))]);
+  const btn=(key,label,style='outline',extra='')=>'<button type="button" data-action="'+key+'" class="button '+style+'" '+extra+'>'+label+'</button>';
+  function chips(list,active,action,fallback,tinted=false){
+    return '<div class="switches" role="group" aria-label="'+(tinted?'Paint batches':'Rooms')+'">'+list.map((item,i)=>'<button type="button" aria-pressed="'+(item.id===active)+'" data-action="'+action+'" data-id="'+item.id+'">'+(tinted?swatch(item.color):'')+esc(displayName(item,fallback+' '+(i+1)))+'</button>').join('')+'</div>';
+  }
+  function paintEditor(){
+    const b=batch(), ix=data.batches.indexOf(b), u=unit();
+    const restricted=data.batches.length<=1||data.rooms.some(r=>r.batch===b.id||r.overrides.includes(b.id));
+    return '<div class="section-row"><h3>Paint batches</h3>'+btn('add-batch','+ Batch','outline',data.batches.length>=LIMITS.batches?'disabled':'')+'</div>'
+      +chips(data.batches,activeBatch,'pick-batch','Batch',true)
+      +field('batch-name','Batch name (color + finish)',b.name,{text:true,placeholder:'Example: Sage · eggshell'})
+      +'<fieldset><legend>Paint swatch</legend><div class="swatches">'+SWATCHES.map((s,i)=>'<button type="button" data-action="paint-color" data-id="'+i+'" aria-label="'+SWATCH_NAMES[i]+'" aria-pressed="'+(s===b.color)+'"><span style="--swatch-color:'+s+'"></span></button>').join('')+'</div></fieldset>'
+      +'<div class="grid three">'+field('batch-coverage','Coverage ('+u.rateLabel+')',b.coverage,{scale:u.rate,min:0,desc:'coverage-help'})+field('batch-coats','Coats',b.coats,{min:1,step:1})+field('batch-reserve','Reserve (%)',b.reserve)+'</div>'
+      +'<p id="coverage-help" class="small">Use the manufacturer’s spread rate for one coat. Keep each color and finish in its own batch.</p>'
+      +'<div class="subbox"><div class="section-row"><h3>Stock &amp; prices</h3>'+btn('add-tin','+ Tin','outline',b.tins.length>=LIMITS.tins?'disabled':'')+'</div>'
+      +'<p class="small">Use actual tins you can buy. The planner minimizes cost, then spare paint and tin count.</p>'
+      +b.tins.map((t,i)=>'<div class="stock"><div class="section-row"><h4>Tin '+(i+1)+'</h4><button type="button" class="icon-btn" data-action="remove-tin" data-id="'+i+'" aria-label="Remove tin '+(i+1)+'">×</button></div><div class="grid two">'+
+       field('tin-'+i+'-ml','Tin '+(i+1)+' size ('+u.volLabel+')',t.ml,{scale:u.volume*1000})+
+       field('tin-'+i+'-cents','Tin '+(i+1)+' price ('+data.currency+')',t.cents,{scale:100})+'</div></div>').join('')
+      +(b.tins.length?'':'<p class="small">No stock entered yet. You can still calculate how much paint you need.</p>')
+      +'</div>'
+      +'<button type="button" class="text-btn" data-action="remove-batch" '+(restricted?'disabled':'')+'>Remove batch '+(ix+1)+'</button>'
+      +(restricted?'<p class="small">Only an unassigned batch can be removed.</p>':'');
+  }
+  function roomsEditor(){
+    const r=room(), u=unit(), opts=batchOpts();
+    return '<div class="section-row"><h3>Rooms</h3>'+btn('add-room','+ Room','outline',data.rooms.length>=LIMITS.rooms?'disabled':'')+'</div>'
+      +chips(data.rooms,activeRoom,'pick-room','Room')
+      +field('room-name','Room name',r.name,{text:true,placeholder:'Example: Studio'})
+      +'<div class="grid three">'+['length','width','height'].map(k=>field('room-'+k,k[0].toUpperCase()+k.slice(1)+' ('+u.lenLabel+')',r[k],{scale:u.length,min:0})).join('')+'</div>'
+      +select('room-batch','Default paint batch',r.batch,opts)
+      +'<details class="subbox"><summary class="section-row">'+(r.overrides.some(Boolean)?'Wall-specific batches · assigned':'Wall-specific batches')+'</summary><div class="grid two">'+WALLS.map((w,i)=>select('wall-'+i,w+' batch',r.overrides[i],[['','Use default'],...opts])).join('')+'</div><p class="small">Use this for accent walls. The default applies to walls without an override.</p></details>'
+      +'<div class="subbox"><div class="section-row"><h3>Doors &amp; windows</h3>'+btn('add-opening','+ Opening','outline',r.openings.length>=LIMITS.openings?'disabled':'')+'</div>'
+      +'<p class="small">Offsets are from the left edge and floor as you face that wall.</p>'
+      +r.openings.map((o,i)=>'<div class="opening"><div class="section-row"><h4>Opening '+(i+1)+'</h4><button type="button" class="icon-btn" data-action="remove-opening" data-id="'+i+'" aria-label="Remove opening '+(i+1)+'">×</button></div><div class="grid two">'+
+        field('opening-'+i+'-name','Name',o.name,{text:true,maxlength:40,placeholder:'Door or window'})+
+        select('opening-'+i+'-wall','Wall',o.wall,WALLS.map((w,j)=>[j,w]))+
+        [['w','Width'],['h','Height'],['x','Left offset'],['y','Floor offset']].map(([k,l])=>field('opening-'+i+'-'+k,l+' ('+u.lenLabel+')',o[k],{scale:u.length})).join('')
+        +'</div></div>').join('')
+      +(r.openings.length?'':'<p class="small">No openings. The full rectangular wall areas will count.</p>')
+      +'</div><button type="button" class="text-btn" data-action="remove-room" '+(data.rooms.length<=1?'disabled':'')+'>Remove this room</button>';
+  }
+  function wallSvg(w,b){
+    const title=WALLS[w.index]+' wall elevation';
+    if(w.gross===undefined) return '<svg class="wall-preview" viewBox="0 0 260 130" role="img" aria-label="'+title+': needs dimensions"><path d="M27 20H231V110H27Z" stroke="#788f7d" fill="none" stroke-dasharray="4 4"/><text x="129" y="68" text-anchor="middle" font-size="10" fill="#465e51">Enter room dimensions</text></svg>';
+    const ratio=Math.min(210/w.breadth,91/w.height);
+    const dW=w.breadth*ratio,dH=w.height*ratio,x=130-dW/2,y=63-dH/2;
+    const pat='cutPattern'+w.index;
+    return '<svg role="img" aria-label="'+esc(title)+': '+esc(dim(w.breadth)+' by '+dim(w.height)+' '+unit().lenLabel+'. '+w.cuts.length+' valid openings.')+'" class="wall-preview" viewBox="0 0 260 130"><defs><pattern id="'+pat+'" x="0" y="0" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#f8f7ef"/><line x1="1" y1="0" x2="1" y2="5" stroke="#8ca295" stroke-width="1"/></pattern></defs>'
+      +'<path d="M'+x+' '+(y+dH+10)+'h'+dW+'" fill="none" stroke="#748579" stroke-width=".7"/><path d="M'+x+' '+(y+dH+7)+'v6m'+dW+' -6v6" stroke="#748579" stroke-width=".7"/>'
+      +'<rect x="'+x+'" y="'+y+'" width="'+dW+'" height="'+dH+'" rx="1" fill="'+b.color+'" fill-opacity=".72" stroke="#4e6058" stroke-width=".7"/>'
+      +w.cuts.map((c)=>'<rect x="'+(x+c.x*ratio)+'" y="'+(y+dH-(c.y+c.h)*ratio)+'" width="'+c.w*ratio+'" height="'+c.h*ratio+'" fill="url(#'+pat+')" stroke="#425d4f" stroke-width=".8"><title>'+esc(c.name||'Opening')+'</title></rect>').join('')
+      +'</svg>';
+  }
+  function visuals(){
+    const row=current.rooms.find(r=>r.room.id===activeRoom);
+    const bad=row.walls.some(w=>w.issues.length), net=row.walls.reduce((s,w)=>s+(w.net||0),0);
+    const batchMap=new Map(data.batches.map(b=>[b.id,b]));
+    $('wall-visual').innerHTML='<div class="visual-top"><div><p class="small">Selected room</p><h3>'+esc(displayName(row.room,'Unnamed room'))+'</h3></div><span class="room-total">'+(bad?'Check inputs':area(net)+' net')+'</span></div>'
+      +'<div class="wall-grid">'+row.walls.map(w=>{
+        const b=batchMap.get(w.batchId);
+        return '<figure class="wall-card '+(w.issues.length?'bad':'')+'"><figcaption><strong>'+WALLS[w.index]+'</strong><span class="mono">'+(w.issues.length?'CHECK':area(w.net))+'</span></figcaption>'+wallSvg(w,b)
+          +'<div class="wall-meta"><span>'+swatch(b.color)+esc(displayName(b,'Unnamed batch'))+'</span><span>'+ (w.gross!==undefined?esc(dim(w.breadth)+' × '+dim(w.height)+' '+unit().lenLabel):'—')+'</span></div>'
+          +(w.issues.length||w.overlap?'<p class="wall-notes">'+esc(w.issues.join(' ')||(area(w.removed)+' excluded. Overlap counted once.'))+'</p>':'')+'</figure>';
+      }).join('')+'</div><p class="small legend-note">Hatched areas are excluded. The schematic uses four individual wall views, not a floor plan.</p>';
+    const summary=current.batches.filter(b=>b.walls);
+    const total=summary.reduce((s,b)=>s+b.net,0);
+    const valid=summary.every(b=>!b.issues.length);
+    $('hero-counts').innerHTML='<div class="hero-count"><strong>'+data.rooms.length+' / '+summary.length+'</strong><span>Rooms / used paint batches</span></div><div class="hero-count"><strong>'+ (valid?area(total):'Draft') +'</strong><span>Net wall area</span></div>';
+  }
+  function results(){
+    visuals();
+    const used=current.batches.filter(b=>b.walls);
+    const ready=used.length>0&&used.every(b=>!b.issues.length&&!b.basket?.error);
+    const totalCost=ready?used.reduce((s,b)=>s+b.basket.costCents,0):0;
+    const totalMl=ready?used.reduce((s,b)=>s+b.basket.volumeMl,0):0;
+    $('export-order').disabled=!ready;
+    $('order-results').innerHTML=
+      '<div class="order-total"><span class="chart-kicker">'+(ready?esc(volume(totalMl)+' to buy'):'CHECK THE BATCHES')+'</span><strong>'+ (ready?esc(money(totalCost)+' '+data.currency):'Shopping list pending')+'</strong></div>'
+      +'<div class="basket-grid">'+used.map(b=>{
+        const parts=b.basket?.counts?.map((n,i)=>({n,t:b.batch.tins[i]})).filter(s=>s.n)||[];
+        return '<article class="basket"><h3>'+swatch(b.batch.color)+esc(displayName(b.batch,'Unnamed batch'))+'</h3><p class="small">'+b.walls+' wall'+(b.walls===1?'':'s')+(b.issues.length?'':' · '+area(b.net)+' net')+'</p>'
+          +(b.issues.length?'<p class="order-note">'+esc(b.issues[0])+(b.issues.length>1?' (+ '+(b.issues.length-1)+' more)':'')+'</p>':
+            '<dl class="basket-figures"><div><dt>Need (incl. reserve)</dt><dd>'+volume(b.needMl,true)+'</dd></div>'
+            +(!b.basket?.error?'<div><dt>Buy</dt><dd>'+volume(b.basket.volumeMl)+'</dd></div><div><dt>Spare</dt><dd>'+volume(b.basket.excessMl)+'</dd></div>':'')+'</dl>'
+            +(b.basket?.error?'<p class="order-note">'+esc(b.basket.error)+'</p>':
+              (parts.length?'<div class="basket-strip" aria-hidden="true">'+parts.map((p,i)=>'<span style="width:'+(100*p.n*p.t.ml/b.basket.volumeMl)+'%;--swatch-color:'+b.batch.color+';opacity:'+(i%2?'.63':'1')+'"></span>').join('')+'</div>':'')
+              +'<ul class="purchase-list">'+parts.map(p=>'<li><span>'+p.n+' × '+volume(p.t.ml)+'</span><b>'+esc(money(p.n*p.t.cents))+'</b></li>').join('')+'</ul>'
+              +(!parts.length?'<p class="small">No paint needed for these walls.</p>':'')))
+          +'</article>';
+      }).join('')+'</div>';
+  }
+  function compute(){
+    current=evaluate(data); results();
+  }
+  function announce(message){
+    const n=$('message'); n.hidden=false; n.textContent=message;
+  }
+  function render({keepDetails=false}={}){
+    const details=keepDetails&&$('editor').querySelector('details')?.open;
+    $('units').value=data.unit; $('currency').value=data.currency;
+    $('editor').innerHTML=view==='rooms'?roomsEditor():paintEditor();
+    if(details&&$('editor').querySelector('details')) $('editor').querySelector('details').open=true;
+    document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
+    compute();
+  }
+  function schedule(){
+    dirty=true;
+    cancelAnimationFrame(frame);
+    frame=requestAnimationFrame(compute);
+  }
+  function numeric(input,scale=1,round=false){
+    if(input.value===''||!Number.isFinite(input.valueAsNumber)) return null;
+    const v=Number((input.valueAsNumber*scale).toPrecision(13));
+    return round?Math.round(v):v;
+  }
+  function nameInput(el,max=50){return el.value.replace(/[\x00-\x1f\x7f]/g,' ').slice(0,max);}
+  function change(e){
+    const el=e.target, key=el.dataset.change;
+    if(!key)return;
+    const u=unit();
+    if(view==='rooms'){
+      const r=room();
+      if(key==='room-name')r.name=nameInput(el);
+      else if(key==='room-batch')r.batch=el.value;
+      else if(/^room-(length|width|height)$/.test(key))r[key.slice(5)]=numeric(el,u.length);
+      else if(key.startsWith('wall-'))r.overrides[Number(key.slice(5))]=el.value||null;
+      else if(key.startsWith('opening-')){
+        const [,ix,k]=key.split('-'), o=r.openings[Number(ix)];
+        if(k==='name')o.name=nameInput(el,40);
+        else if(k==='wall')o.wall=Number(el.value);
+        else o[k]=numeric(el,u.length);
+      } else return;
+      if(key==='room-name') $('editor').querySelector('[data-action="pick-room"][aria-pressed="true"]').textContent=displayName(r,'Unnamed room');
+    } else {
+      const b=batch();
+      if(key==='batch-name'){
+        b.name=nameInput(el);
+        $('editor').querySelector('[data-action="pick-batch"][aria-pressed="true"]').innerHTML=swatch(b.color)+esc(displayName(b,'Unnamed batch'));
+      }
+      else if(key==='batch-coverage')b.coverage=numeric(el,u.rate);
+      else if(key==='batch-coats'||key==='batch-reserve')b[key.slice(6)]=numeric(el);
+      else if(key.startsWith('tin-')){
+        const [,ix,k]=key.split('-'); b.tins[Number(ix)][k]=numeric(el,k==='ml'?u.volume*1000:100,true);
+      } else return;
+    }
+    schedule();
+  }
+  function editClick(e){
+    const el=e.target.closest('[data-action]'); if(!el)return;
+    const a=el.dataset.action, id=el.dataset.id, r=room(), b=batch();
+    let focus='';
+    if(a==='pick-room'){activeRoom=id;render();$('editor').querySelector('[data-action="pick-room"][aria-pressed="true"]').focus();return;}
+    if(a==='pick-batch'){activeBatch=id;render();$('editor').querySelector('[data-action="pick-batch"][aria-pressed="true"]').focus();return;}
+    if(a==='add-room'&&data.rooms.length<LIMITS.rooms){
+      activeRoom=newId('r',data.rooms);
+      data.rooms.push({id:activeRoom,name:'New room',length:null,width:null,height:null,batch:data.batches[0].id,overrides:[null,null,null,null],openings:[]});
+      focus='room-name';
+    } else if(a==='remove-room'&&data.rooms.length>1){
+      data.rooms=data.rooms.filter(x=>x.id!==activeRoom);activeRoom=data.rooms[0].id;focus='room-name';
+    } else if(a==='add-batch'&&data.batches.length<LIMITS.batches){
+      activeBatch=newId('b',data.batches);
+      data.batches.push({id:activeBatch,name:'New paint batch',color:SWATCHES[data.batches.length%SWATCHES.length],coverage:null,coats:2,reserve:10,tins:[]});focus='batch-name';
+    } else if(a==='remove-batch'&&data.batches.length>1&&!data.rooms.some(r=>r.batch===activeBatch||r.overrides.includes(activeBatch))){
+      data.batches=data.batches.filter(x=>x.id!==activeBatch);activeBatch=data.batches[0].id;focus='batch-name';
+    } else if(a==='paint-color'){
+      b.color=SWATCHES[Number(id)];
+    } else if(a==='add-opening'&&r.openings.length<LIMITS.openings){
+      focus='opening-'+r.openings.length+'-name';r.openings.push({name:'',wall:0,x:0,y:0,w:null,h:null});
+    } else if(a==='remove-opening'){
+      r.openings.splice(Number(id),1);focus=r.openings.length?'opening-'+Math.min(Number(id),r.openings.length-1)+'-name':'room-name';
+    } else if(a==='add-tin'&&b.tins.length<LIMITS.tins){
+      focus='tin-'+b.tins.length+'-ml';b.tins.push({ml:null,cents:null});
+    } else if(a==='remove-tin'){
+      b.tins.splice(Number(id),1);focus=b.tins.length?'tin-'+Math.min(Number(id),b.tins.length-1)+'-ml':'batch-name';
+    } else return;
+    dirty=true;render({keepDetails:true});
+    if(focus)$(focus)?.focus();
+    if(a==='paint-color') $('editor').querySelector('[data-action="paint-color"][aria-pressed="true"]')?.focus();
+  }
+  function accept(next,msg){
+    data=next; activeRoom=data.rooms[0].id;activeBatch=data.batches[0].id;view='rooms';dirty=false;render();announce(msg);
+  }
+  async function consent(action){
+    if(!dirty) return true;
+    const d=$('replace-dialog');
+    $('replace-label').textContent=action;
+    d.returnValue='cancel';
+    const result=new Promise(resolve=>d.addEventListener('close',()=>resolve(d.returnValue==='replace'),{once:true}));
+    d.showModal();
+    return result;
+  }
+  function download(name,contents,type){
+    const url=URL.createObjectURL(new Blob([contents],{type})), a=document.createElement('a'); a.href=url;a.download=name;
+    document.body.append(a); a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }
+  document.querySelector('main').insertAdjacentHTML('beforeend','<dialog id="replace-dialog" aria-labelledby="replace-title"><h2 id="replace-title">Replace the open plan?</h2><p id="replace-label">This replaces the current plan.</p><form method="dialog" class="actions"><button class="button outline" value="cancel" autofocus>Keep editing</button><button class="button export-btn" value="replace">Replace plan</button></form></dialog>');
+  $('currency').innerHTML=CURRENCIES.map(c=>'<option value="'+c+'">'+c+'</option>').join('');
+  document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{view=b.dataset.view;render();}));
+  on('editor','input',e=>{if(e.target.tagName!=='SELECT')change(e);});
+  on('editor','change',e=>{if(e.target.tagName==='SELECT')change(e);});
+  on('editor','click',editClick);
+  on('units','change',e=>{data.unit=e.target.value;dirty=true;render({keepDetails:true});});
+  on('currency','change',e=>{data.currency=e.target.value;dirty=true;render({keepDetails:true});announce('Currency label changed. Prices were not converted.');});
+  on('new-project','click',async()=>{if(await consent('A blank plan replaces your unsaved edits.'))accept(empty(),'Blank plan ready. Enter your first room’s dimensions.');});
+  on('load-demo','click',async()=>{if(await consent('The example replaces your unsaved edits.'))accept(demo(),'Example restored. Open Studio to see the accent wall.');});
+  on('open-project','click',()=>$('project-file').click());
+  on('project-file','change',async e=>{
+    const f=e.target.files?.[0];e.target.value='';if(!f)return;
+    try{
+      if(f.size>1024*1024)throw Error('Choose a Wallbatch JSON file under 1 MiB.');
+      const next=normalize(JSON.parse(await f.text()));
+      if(await consent('This file replaces your unsaved edits.'))accept(next,'Saved plan loaded.');
+    }catch(error){announce('Could not open the plan. '+(error instanceof SyntaxError?'The file is not valid JSON.':error.message));}
+  });
+  on('save-project','click',()=>{download('paint-plan.wallbatch.json',JSON.stringify(data,null,2)+'\n','application/json');dirty=false;announce('Editable JSON plan saved.');});
+  on('export-order','click',()=>{
+    try {download('wallbatch-shopping.csv','\ufeff'+csv(data,evaluate(data)),'text/csv;charset=utf-8');announce('Shopping CSV saved. Quantities and prices are listed by batch.');}
+    catch(error){announce(error.message);}
+  });
+  render();
+})();</script>
+</body>
+</html>
