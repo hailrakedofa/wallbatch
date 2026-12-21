@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const { WALLS,CURRENCIES,SWATCHES,LIMITS,UNIT,newId,empty,demo,evaluate,normalize,csv }=Wallbatch;
+  const { WALLS,CURRENCIES,SWATCHES,LIMITS,UNIT,newId,empty,demo,validOnHand,readOnHand,evaluate,normalize,csv }=Wallbatch;
   const SWATCH_NAMES=['Juniper','Limestone','Harbor blue','Clay','Iris','Moss','Ochre','Coral'];
   const $=id=>document.getElementById(id);
   const on=(id,event,fn)=>$(id).addEventListener(event,fn);
@@ -18,7 +18,7 @@
   const area=(v)=>fmt(v/unit().area,2)+' '+unit().areaLabel;
   const volume=(ml,roundUp=false)=>{
     const qty=ml/1000/unit().volume;
-    return fmt(roundUp?Math.ceil(qty*1000-1e-10)/1000:qty,3)+' '+unit().volLabel;
+    return fmt(roundUp?Math.max(0,Math.ceil(qty*1000-1e-10))/1000:qty,3)+' '+unit().volLabel;
   };
   const swatch=(color)=>'<i aria-hidden="true" class="swatch" style="--swatch-color:'+color+'"></i>';
   function field(id,label,val,opt={}){
@@ -43,6 +43,9 @@
       +'<fieldset><legend>Paint swatch</legend><div class="swatches">'+SWATCHES.map((s,i)=>'<button type="button" data-action="paint-color" data-id="'+i+'" aria-label="'+SWATCH_NAMES[i]+'" aria-pressed="'+(s===b.color)+'"><span style="--swatch-color:'+s+'"></span></button>').join('')+'</div></fieldset>'
       +'<div class="grid three">'+field('batch-coverage','Coverage ('+u.rateLabel+')',b.coverage,{scale:u.rate,min:0,desc:'coverage-help'})+field('batch-coats','Coats',b.coats,{min:1,step:1})+field('batch-reserve','Reserve (%)',b.reserve)+'</div>'
       +'<p id="coverage-help" class="small">Use the manufacturer’s spread rate for one coat. Keep each color and finish in its own batch.</p>'
+      +'<div class="inventory-box">'+field('batch-on-hand','Usable paint on hand ('+u.volLabel+')',b.onHandMl||null,{scale:u.volume*1000,placeholder:'0',desc:'inventory-help'})
+      +'<p class="small" id="inventory-help">Optional. Count only usable paint of this exact color and finish, across all rooms. Rounded down to whole milliliters.</p>'
+      +'<p class="order-note" id="inventory-error" hidden>Enter 0–300 L of usable paint (up to 79.2516 US gal).</p></div>'
       +'<div class="subbox"><div class="section-row"><h3>Stock &amp; prices</h3>'+btn('add-tin','+ Tin','outline',b.tins.length>=LIMITS.tins?'disabled':'')+'</div>'
       +'<p class="small">Use actual tins you can buy. The planner minimizes cost, then spare paint and tin count.</p>'
       +b.tins.map((t,i)=>'<div class="stock"><div class="section-row"><h4>Tin '+(i+1)+'</h4><button type="button" class="icon-btn" data-action="remove-tin" data-id="'+i+'" aria-label="Remove tin '+(i+1)+'">×</button></div><div class="grid two">'+
@@ -96,7 +99,7 @@
       }).join('')+'</div><p class="small legend-note">Hatched areas are excluded. The schematic uses four individual wall views, not a floor plan.</p>';
     const summary=current.batches.filter(b=>b.walls);
     const total=summary.reduce((s,b)=>s+b.net,0);
-    const valid=summary.every(b=>!b.issues.length);
+    const valid=current.rooms.every(r=>r.walls.every(w=>!w.issues.length));
     $('hero-counts').innerHTML='<div class="hero-count"><strong>'+data.rooms.length+' / '+summary.length+'</strong><span>Rooms / used paint batches</span></div><div class="hero-count"><strong>'+ (valid?area(total):'Draft') +'</strong><span>Net wall area</span></div>';
   }
   function results(){
@@ -105,6 +108,13 @@
     const ready=used.length>0&&used.every(b=>!b.issues.length&&!b.basket?.error);
     const totalCost=ready?used.reduce((s,b)=>s+b.basket.costCents,0):0;
     const totalMl=ready?used.reduce((s,b)=>s+b.basket.volumeMl,0):0;
+    const stockInput=$('batch-on-hand');
+    if(stockInput){
+      const invalid=!validOnHand(batch().onHandMl);
+      stockInput.setAttribute('aria-invalid',String(invalid));
+      stockInput.setAttribute('aria-describedby',invalid?'inventory-help inventory-error':'inventory-help');
+      $('inventory-error').hidden=!invalid;
+    }
     $('export-order').disabled=!ready;
     $('order-results').innerHTML=
       '<div class="order-total"><span class="chart-kicker">'+(ready?esc(volume(totalMl)+' to buy'):'CHECK THE BATCHES')+'</span><strong>'+ (ready?esc(money(totalCost)+' '+data.currency):'Shopping list pending')+'</strong></div>'
@@ -113,11 +123,12 @@
         return '<article class="basket"><h3>'+swatch(b.batch.color)+esc(displayName(b.batch,'Unnamed batch'))+'</h3><p class="small">'+b.walls+' wall'+(b.walls===1?'':'s')+(b.issues.length?'':' · '+area(b.net)+' net')+'</p>'
           +(b.issues.length?'<p class="order-note">'+esc(b.issues[0])+(b.issues.length>1?' (+ '+(b.issues.length-1)+' more)':'')+'</p>':
             '<dl class="basket-figures"><div><dt>Need (incl. reserve)</dt><dd>'+volume(b.needMl,true)+'</dd></div>'
-            +(!b.basket?.error?'<div><dt>Buy</dt><dd>'+volume(b.basket.volumeMl)+'</dd></div><div><dt>Spare</dt><dd>'+volume(b.basket.excessMl)+'</dd></div>':'')+'</dl>'
+            +(b.batch.onHandMl?'<div><dt>Use from stock</dt><dd>'+volume(b.usedMl)+'</dd></div><div><dt>Still needed</dt><dd>'+volume(b.shortMl,true)+'</dd></div>':'')
+            +(!b.basket?.error?'<div><dt>Buy whole tins</dt><dd>'+volume(b.basket.volumeMl)+'</dd></div><div><dt>Left after plan</dt><dd>'+volume(b.leftMl)+'</dd></div>':'')+'</dl>'
             +(b.basket?.error?'<p class="order-note">'+esc(b.basket.error)+'</p>':
               (parts.length?'<div class="basket-strip" aria-hidden="true">'+parts.map((p,i)=>'<span style="width:'+(100*p.n*p.t.ml/b.basket.volumeMl)+'%;--swatch-color:'+b.batch.color+';opacity:'+(i%2?'.63':'1')+'"></span>').join('')+'</div>':'')
-              +'<ul class="purchase-list">'+parts.map(p=>'<li><span>'+p.n+' × '+volume(p.t.ml)+'</span><b>'+esc(money(p.n*p.t.cents))+'</b></li>').join('')+'</ul>'
-              +(!parts.length?'<p class="small">No paint needed for these walls.</p>':'')))
+              +(parts.length?'<ul class="purchase-list">'+parts.map(p=>'<li><span>'+p.n+' × '+volume(p.t.ml)+'</span><b>'+esc(money(p.n*p.t.cents))+'</b></li>').join('')+'</ul>':'')
+              +(!parts.length?'<p class="small">'+(b.needMl?'Covered by paint on hand. No tins to buy.':'No paint needed for these walls.')+'</p>':'')))
           +'</article>';
       }).join('')+'</div>';
   }
@@ -169,6 +180,9 @@
         b.name=nameInput(el);
         $('editor').querySelector('[data-action="pick-batch"][aria-pressed="true"]').innerHTML=swatch(b.color)+esc(displayName(b,'Unnamed batch'));
       }
+      else if(key==='batch-on-hand'){
+        b.onHandMl=el.validity.badInput?null:readOnHand(el.value,data.unit);
+      }
       else if(key==='batch-coverage')b.coverage=numeric(el,u.rate);
       else if(key==='batch-coats'||key==='batch-reserve')b[key.slice(6)]=numeric(el);
       else if(key.startsWith('tin-')){
@@ -191,7 +205,7 @@
       data.rooms=data.rooms.filter(x=>x.id!==activeRoom);activeRoom=data.rooms[0].id;focus='room-name';
     } else if(a==='add-batch'&&data.batches.length<LIMITS.batches){
       activeBatch=newId('b',data.batches);
-      data.batches.push({id:activeBatch,name:'New paint batch',color:SWATCHES[data.batches.length%SWATCHES.length],coverage:null,coats:2,reserve:10,tins:[]});focus='batch-name';
+      data.batches.push({id:activeBatch,name:'New paint batch',color:SWATCHES[data.batches.length%SWATCHES.length],coverage:null,coats:2,reserve:10,onHandMl:0,tins:[]});focus='batch-name';
     } else if(a==='remove-batch'&&data.batches.length>1&&!data.rooms.some(r=>r.batch===activeBatch||r.overrides.includes(activeBatch))){
       data.batches=data.batches.filter(x=>x.id!==activeBatch);activeBatch=data.batches[0].id;focus='batch-name';
     } else if(a==='paint-color'){
