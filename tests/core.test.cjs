@@ -93,7 +93,7 @@ test('basket limits and incomplete data have actionable errors',()=>{
 test('malformed project references and excess lists are rejected, while draft empties are allowed',()=>{
   const d=W.demo();d.rooms[1].overrides[2]='unknown';
   assert.throws(()=>W.normalize(d),/assignment/);
-  assert.throws(()=>W.normalize({...W.demo(),version:2}),/not a supported/);
+  assert.throws(()=>W.normalize({...W.demo(),version:3}),/not a supported/);
   assert.throws(()=>W.normalize({...W.demo(),rooms:Array(13).fill({})}),/not a supported/);
   assert.deepEqual(W.normalize(W.empty()),W.empty());
   assert.deepEqual(W.normalize(JSON.parse(JSON.stringify(W.demo()))),W.demo());
@@ -106,4 +106,70 @@ test('generated CSV has batch totals and neutralizes formula-like names',()=>{
   assert.match(s,/"5\.000","61\.00","USD","1"/);
   assert.match(s,/"10\.000","106\.00","USD","1"/);
   assert.match(s,/"2","32\.00","2\.000","0\.091"/);
+});
+
+test('credit is taken once per paint batch after pooled wall area, coats and reserve',()=>{
+  const d=W.demo();d.batches[0].onHandMl=5000;
+  const [juniper,stone]=W.evaluate(d).batches;
+  assert.deepEqual([juniper.needMl,juniper.usedMl,juniper.shortMl,juniper.basket.volumeMl,juniper.leftMl],[14326,5000,9326,10000,674]);
+  assert.deepEqual(juniper.basket.counts,[0,0,0,1]);assert.equal(juniper.basket.costCents,10600);
+  assert.equal(stone.usedMl,0);assert.equal(stone.basket.costCents,3200);
+});
+test('stock input is an exact floor, not an optimistic decimal or float rounding',()=>{
+  for(const [raw,ml] of [['',0],['000.050',50],['2e-3',2],['1.001',1001],['4.99999999999999',4999],['1e-99',0],['300',300000],['300.00000000000001',null],['1e99999',null],['Infinity',null],['-0.1',null],['.',null],['1_0',null],['7'.repeat(81),null]]){
+    assert.equal(W.readOnHand(raw,'metric'),ml,raw);
+  }
+  for(const [raw,ml] of [['.5',1892],['1e0',3785],['.26417205235',999],['.26417205236',1000],['80',null]]) assert.equal(W.readOnHand(raw,'imperial'),ml,raw);
+  assert.equal(W.readOnHand('1','unknown'),null);
+});
+test('fully covered and zero-net batches need no purchasable tins; excess stock remains local',()=>{
+  const d=W.demo();Object.assign(d.batches[0],{onHandMl:15000,tins:[]});
+  let [j,s]=W.evaluate(d).batches;
+  assert.deepEqual([j.usedMl,j.shortMl,j.basket.costCents,j.basket.volumeMl,j.leftMl],[14326,0,0,0,674]);
+  assert.equal(s.shortMl,1909);
+  d.batches[0].onHandMl=14325;
+  assert.equal(W.evaluate(d).batches[0].shortMl,1);
+  assert.match(W.evaluate(d).batches[0].basket.error,/Add tin/);
+  const z=W.empty();Object.assign(z.rooms[0],{length:1,width:1,height:1,openings:W.WALLS.map((_,wall)=>({wall,name:'Opening',x:0,y:0,w:1,h:1}))});
+  Object.assign(z.batches[0],{coverage:10,onHandMl:1234});
+  j=W.evaluate(z).batches[0];assert.deepEqual([j.needMl,j.usedMl,j.shortMl,j.leftMl],[0,0,0,1234]);
+});
+test('version 1 files migrate with zero stock; version 2 preserves integer stock and invalid drafts',()=>{
+  const old=W.demo();old.version=1;old.batches.forEach(b=>delete b.onHandMl);
+  const migrated=W.normalize(JSON.parse(JSON.stringify(old)));
+  assert.equal(migrated.version,2);assert.deepEqual(migrated.batches.map(b=>b.onHandMl),[0,0]);assert.equal(W.evaluate(migrated).batches[0].basket.costCents,16700);
+  migrated.batches[0].onHandMl=1184;
+  const copy=W.normalize(JSON.parse(JSON.stringify(migrated)));assert.equal(copy.batches[0].onHandMl,1184);
+  for(const x of [null,-1,0.5,300001,'5000',undefined]){
+    migrated.batches[0].onHandMl=x;
+    const re=W.normalize(JSON.parse(JSON.stringify(migrated))), v=W.evaluate(re);
+    assert.match(v.batches[0].issues.join(' '),/paint on hand/i);
+    assert.throws(()=>W.csv(re,v),/Complete/);
+  }
+});
+test('shopping CSV accounts for existing stock even when no tin line is needed',()=>{
+  const d=W.demo();Object.assign(d.batches[0],{onHandMl:15000,tins:[]});
+  const lines=W.csv(d,W.evaluate(d)).trimEnd().split('\r\n');
+  const cells=line=>line.slice(1,-1).split('","');
+  assert.deepEqual(cells(lines[0]).slice(-4),['Usable on hand L','Used from stock L','Still needed L','Left after plan L']);
+  assert.equal(lines.length,3);
+  assert.deepEqual(cells(lines[1]),['Juniper · matte','65.115','2','14.326','','','USD','0','0.00','0.000','0.000','15.000','14.326','0.000','0.674']);
+  assert.deepEqual(cells(lines[2]).slice(-4),['0.000','0.000','1.909','0.091']);
+});
+test('300 L purchase search applies to the shortfall, and cannot hide invalid surfaces',()=>{
+  const d=W.empty();Object.assign(d.rooms[0],{length:25,width:25,height:3});
+  Object.assign(d.batches[0],{coats:2,coverage:1,reserve:0,onHandMl:300000,tins:[{ml:50000,cents:1000}]});
+  let b=W.evaluate(d).batches[0];assert.equal(b.needMl,600000);assert.equal(b.shortMl,300000);assert.equal(b.basket.volumeMl,300000);
+  d.batches[0].onHandMl--;b=W.evaluate(d).batches[0];assert.match(b.basket.error,/300 L/);
+  d.rooms[0].length=null; b=W.evaluate(d).batches[0];assert.ok(b.issues.length);assert.equal(b.basket,undefined);
+});
+test('milliliter boundary, mass balance and optimizer result hold across 1,800 inventory cases',()=>{
+  const next=rng(92734),d=W.demo(),base=W.evaluate(d).batches[0];
+  for(let i=0;i<1800;i++){
+    const amount=i<5?[0,base.needMl-1,base.needMl,base.needMl+1,300000][i]:next(32001);
+    d.batches[0].onHandMl=amount;
+    const b=W.evaluate(d).batches[0], expected=W.bestBasket(Math.max(0,14326-amount),d.batches[0].tins);
+    assert.deepEqual(b.basket,expected);assert.equal(b.usedMl,Math.min(amount,14326));
+    assert.equal(b.needMl,b.usedMl+b.shortMl);assert.equal(b.leftMl,amount+b.basket.volumeMl-b.needMl);
+  }
 });
