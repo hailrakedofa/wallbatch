@@ -3,7 +3,7 @@ const Wallbatch = (() => {
   const WALLS = ['North', 'East', 'South', 'West'];
   const CURRENCIES = ['USD','EUR','GBP','CAD','AUD','NZD','UAH','PLN','CHF','SEK'];
   const SWATCHES = ['#2a5d50','#dfc79d','#527196','#a56e57','#76668b','#6b7550','#917759','#ab605e'];
-  const LIMITS = {rooms:12, batches:10, openings:20, tins:8, targetMl:300000, tinMl:50000};
+  const LIMITS = {rooms:12, batches:10, openings:20, tins:8, targetMl:300000, onHandMl:300000, tinMl:50000};
   const UNIT = {
     metric:{length:1, area:1, volume:1, rate:1, lenLabel:'m', areaLabel:'m²', volLabel:'L', rateLabel:'m²/L'},
     imperial:{length:.3048,area:.09290304,volume:3.785411784,rate:.09290304/3.785411784,lenLabel:'ft',areaLabel:'ft²',volLabel:'US gal',rateLabel:'ft²/US gal'}
@@ -14,15 +14,15 @@ const Wallbatch = (() => {
   const pauseArea = 1e-8;
   const newId = (prefix, list) => { for(let i=1;;i++) if(!list.some(x=>x.id===prefix+i)) return prefix+i; };
   const empty = () => ({
-    version:1,unit:'metric',currency:'USD',
-    batches:[{id:'b1',name:'Paint batch 1',color:SWATCHES[0],coverage:null,coats:2,reserve:10,tins:[]}],
+    version:2,unit:'metric',currency:'USD',
+    batches:[{id:'b1',name:'Paint batch 1',color:SWATCHES[0],coverage:null,coats:2,reserve:10,onHandMl:0,tins:[]}],
     rooms:[{id:'r1',name:'Room 1',length:null,width:null,height:null,batch:'b1',overrides:[null,null,null,null],openings:[]}]
   });
   const demo = () => ({
-    version:1,unit:'metric',currency:'USD',
+    version:2,unit:'metric',currency:'USD',
     batches:[
-      {id:'b1',name:'Juniper · matte',color:SWATCHES[0],coverage:10,coats:2,reserve:10,tins:[{ml:1000,cents:1600},{ml:2500,cents:3500},{ml:5000,cents:6100},{ml:10000,cents:10600}]},
-      {id:'b2',name:'Limestone · matte',color:SWATCHES[1],coverage:10,coats:2,reserve:10,tins:[{ml:1000,cents:1600},{ml:2500,cents:3500},{ml:5000,cents:6100}]}
+      {id:'b1',name:'Juniper · matte',color:SWATCHES[0],coverage:10,coats:2,reserve:10,onHandMl:0,tins:[{ml:1000,cents:1600},{ml:2500,cents:3500},{ml:5000,cents:6100},{ml:10000,cents:10600}]},
+      {id:'b2',name:'Limestone · matte',color:SWATCHES[1],coverage:10,coats:2,reserve:10,onHandMl:0,tins:[{ml:1000,cents:1600},{ml:2500,cents:3500},{ml:5000,cents:6100}]}
     ],
     rooms:[
       {id:'r1',name:'Library',length:4.8,width:3.6,height:2.6,batch:'b1',overrides:[null,null,null,null],openings:[
@@ -74,7 +74,7 @@ const Wallbatch = (() => {
   // Removing any tin from a basket at or beyond target+maxTin keeps it feasible,
   // at lower price or lower surplus, so no optimal basket lies outside the bound.
   function bestBasket(needMl,tins) {
-    if(!Number.isSafeInteger(needMl)||needMl<0||needMl>LIMITS.targetMl) return {error:'The basket search supports up to 300 L per paint batch.'};
+    if(!Number.isSafeInteger(needMl)||needMl<0||needMl>LIMITS.targetMl) return {error:'The basket search supports up to 300 L still needed per paint batch.'};
     if(!needMl) return {volumeMl:0,costCents:0,counts:tins.map(()=>0),excessMl:0};
     if(!tins.length) return {error:'Add tin sizes and prices to find a shopping mix.'};
     if(tins.length>LIMITS.tins||tins.some(t=>!Number.isInteger(t.ml)||!isNum(t.ml,50,LIMITS.tinMl)||!Number.isInteger(t.cents)||!isNum(t.cents,0,10000000))){
@@ -103,6 +103,25 @@ const Wallbatch = (() => {
     return {volumeMl:best*stride,costCents:price[best],counts,excessMl:best*stride-needMl};
   }
 
+  const validOnHand = ml => Number.isSafeInteger(ml) && isNum(ml,0,LIMITS.onHandMl);
+
+  // Parse the exact decimal the user measured; rounding a binary float first can
+  // credit a milliliter they do not possess (e.g. 4.99999999999999 liters).
+  function readOnHand(raw,system){
+    if(raw==='') return 0;
+    if(typeof raw!=='string'||raw.length>80||!['metric','imperial'].includes(system)) return null;
+    const m=/^\+?(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(raw);
+    if(!m||!(m[1]||m[2])) return null;
+    const digits=(m[1]+(m[2]||'')).replace(/^0+/,''); if(!digits) return 0;
+    // One US gallon = 3785.411784 milliliters, exactly.
+    const power=Number(m[3]||0)-(m[2]?.length||0)-(system==='imperial'?6:0);
+    if(power>6) return null;
+    if(power < -100) return 0; // At most 80 significant digits, so below one mL.
+    let num=BigInt(digits)*(system==='imperial'?3785411784n:1000n), den=1n;
+    if(power>=0) num*=10n**BigInt(power); else den=10n**BigInt(-power);
+    return num>BigInt(LIMITS.onHandMl)*den?null:Number(num/den);
+  }
+
   function evaluate(data) {
     const rooms=data.rooms.map(room=>({room,walls:WALLS.map((_,i)=>wallResult(room,i))}));
     const batches=data.batches.map(batch=>({batch,walls:0,gross:0,removed:0,net:0,issues:[]}));
@@ -114,26 +133,31 @@ const Wallbatch = (() => {
     }
     for(const b of batches){
       if(!b.walls) continue;
-      const {coverage,coats,reserve,tins}=b.batch;
+      const {coverage,coats,reserve,onHandMl,tins}=b.batch;
+      if(!validOnHand(onHandMl)) b.issues.push('Enter usable paint on hand from 0 to 300 L, in whole milliliters.');
       if(!isNum(coverage,.1,500)||!Number.isInteger(coats)||!isNum(coats,1,8)||!isNum(reserve,0,100)){
         b.issues.push('Set the coverage, 1–8 whole coats, and 0–100% reserve.');
       }
       if(!b.issues.length){
         b.need=b.net*coats*(1+reserve/100)/coverage;
         b.needMl=Math.max(0,Math.ceil(b.need*1000-1e-8));
-        b.basket=bestBasket(b.needMl,tins);
+        // One credit per color/finish after combining rooms, coats and reserve.
+        b.usedMl=Math.min(onHandMl,b.needMl);
+        b.shortMl=b.needMl-b.usedMl;
+        b.basket=bestBasket(b.shortMl,tins);
+        if(!b.basket.error) b.leftMl=onHandMl-b.usedMl+b.basket.excessMl;
       }
     }
     return {rooms,batches};
   }
 
   function normalize(project){
-    if(!project||typeof project!=='object'||project.version!==1||!Array.isArray(project.rooms)||!Array.isArray(project.batches)||!project.batches.length||project.batches.length>LIMITS.batches||!project.rooms.length||project.rooms.length>LIMITS.rooms) throw Error('This is not a supported Wallbatch project.');
+    if(!project||typeof project!=='object'||![1,2].includes(project.version)||!Array.isArray(project.rooms)||!Array.isArray(project.batches)||!project.batches.length||project.batches.length>LIMITS.batches||!project.rooms.length||project.rooms.length>LIMITS.rooms) throw Error('This is not a supported Wallbatch project.');
     const makeName=(value,max)=>typeof value==='string'? value.replace(/[\x00-\x1f\x7f]/g,' ').slice(0,max):'';
     const id=value=>{ if(typeof value!=='string'||!/^[-a-zA-Z0-9_]{1,24}$/.test(value)) throw Error('A project identifier is invalid.'); return value; };
     const batches=project.batches.map(b=>{
       if(!b||!Array.isArray(b.tins)||b.tins.length>LIMITS.tins||b.tins.some(t=>!t||typeof t!=='object')) throw Error('A tin list is invalid.');
-      return {id:id(b.id),name:makeName(b.name,50),color:SWATCHES.includes(b.color)?b.color:SWATCHES[0],coverage:numberOrNull(b.coverage),coats:numberOrNull(b.coats),reserve:numberOrNull(b.reserve),tins:b.tins.map(v=>({ml:numberOrNull(v.ml),cents:numberOrNull(v.cents)}))};
+      return {id:id(b.id),name:makeName(b.name,50),color:SWATCHES.includes(b.color)?b.color:SWATCHES[0],coverage:numberOrNull(b.coverage),coats:numberOrNull(b.coats),reserve:numberOrNull(b.reserve),onHandMl:project.version===1?0:numberOrNull(b.onHandMl),tins:b.tins.map(v=>({ml:numberOrNull(v.ml),cents:numberOrNull(v.cents)}))};
     });
     const ids=new Set(batches.map(b=>b.id));
     if(ids.size!==batches.length) throw Error('The file repeats a paint batch identifier.');
@@ -145,7 +169,7 @@ const Wallbatch = (() => {
       })};
     });
     if(new Set(rooms.map(r=>r.id)).size!==rooms.length) throw Error('The file repeats a room identifier.');
-    return {version:1,unit:project.unit==='imperial'?'imperial':'metric',currency:CURRENCIES.includes(project.currency)?project.currency:'USD',batches,rooms};
+    return {version:2,unit:project.unit==='imperial'?'imperial':'metric',currency:CURRENCIES.includes(project.currency)?project.currency:'USD',batches,rooms};
   }
 
   function csv(data,results) {
@@ -155,18 +179,19 @@ const Wallbatch = (() => {
       if(/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(text)) text="'"+text;
       return '"'+text.replace(/"/g,'""')+'"';
     };
-    const rows=[['Batch','Net area m²','Coats','Required L','Tin L','Unit price','Currency','Quantity','Line total','Batch bought L','Batch spare L']];
+    const rows=[['Batch','Net area m²','Coats','Required L','Tin L','Unit price','Currency','Quantity','Line total','Batch bought L','Batch spare L','Usable on hand L','Used from stock L','Still needed L','Left after plan L']];
     const used=results.batches.filter(b=>b.walls>0);
     if(!used.length||used.some(b=>b.issues.length||b.basket?.error)) throw Error('Complete all used batches before exporting.');
     for(const b of used) {
-      b.basket.counts.forEach((n,i)=>{
-        if(!n) return;
-        const tin=b.batch.tins[i];
-        rows.push([b.batch.name,b.net.toFixed(3),b.batch.coats,(b.needMl/1000).toFixed(3),(tin.ml/1000).toFixed(3),(tin.cents/100).toFixed(2),data.currency,n,(n*tin.cents/100).toFixed(2),(b.basket.volumeMl/1000).toFixed(3),(b.basket.excessMl/1000).toFixed(3)]);
-      });
+      const liters=ml=>(ml/1000).toFixed(3);
+      const row=(tin,n)=>[b.batch.name,b.net.toFixed(3),b.batch.coats,liters(b.needMl),
+        tin?liters(tin.ml):'',tin?(tin.cents/100).toFixed(2):'',data.currency,n,(n*(tin?.cents??0)/100).toFixed(2),
+        liters(b.basket.volumeMl),liters(b.basket.excessMl),liters(b.batch.onHandMl),liters(b.usedMl),liters(b.shortMl),liters(b.leftMl)];
+      if(!b.basket.volumeMl) rows.push(row(null,0)); // Keep fully stocked batches visible in the audit.
+      else b.basket.counts.forEach((n,i)=>{if(n)rows.push(row(b.batch.tins[i],n));});
     }
     return rows.map(r=>r.map(field).join(',')).join('\r\n')+'\r\n';
   }
-  return {WALLS,CURRENCIES,SWATCHES,LIMITS,UNIT,newId,empty,demo,unionArea,wallResult,bestBasket,evaluate,normalize,csv};
+  return {WALLS,CURRENCIES,SWATCHES,LIMITS,UNIT,newId,empty,demo,validOnHand,readOnHand,unionArea,wallResult,bestBasket,evaluate,normalize,csv};
 })();
 if(typeof module!=='undefined'&&module.exports) module.exports=Wallbatch;
